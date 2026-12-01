@@ -288,13 +288,18 @@ export default function Suppliers() {
 		return grouped;
 	}, [purchases]);
 
-	const advanceDebtBySupplierId = useMemo(() => {
+	const advanceTotalsBySupplierId = useMemo(() => {
 		const grouped = new Map();
-		advances.forEach((advance) => {
+		for (const advance of advances) {
 			const supplierId = advance.SupplierId;
-			if (!supplierId) return;
-			grouped.set(supplierId, (grouped.get(supplierId) || 0) + (Number(advance.valueRemaining) || 0));
-		});
+			if (!supplierId) continue;
+			const totals = grouped.get(supplierId) ?? { advancedCents: 0, debtCents: 0 };
+			totals.advancedCents += Math.round((Number(advance.valueTotal) || 0) * 100);
+			if (advance.status === "pendente") {
+				totals.debtCents += Math.round((Number(advance.valueRemaining) || 0) * 100);
+			}
+			grouped.set(supplierId, totals);
+		}
 		return grouped;
 	}, [advances]);
 
@@ -472,7 +477,9 @@ export default function Suppliers() {
 							const displayName =
 								supplier.personType === "PF" ? supplier.name || "Sem nome" : supplier.companyName || "Sem empresa";
 							const initial = displayName?.[0] || "V";
-							const debtBalance = advanceDebtBySupplierId.get(supplier.id) || 0;
+							const advanceTotals = advanceTotalsBySupplierId.get(supplier.id);
+							const totalAdvanced = (advanceTotals?.advancedCents ?? 0) / 100;
+							const debtBalance = (advanceTotals?.debtCents ?? 0) / 100;
 							const positiveBalance = Number(supplier.advanceCreditBalance || 0);
 
 							return (
@@ -582,6 +589,11 @@ export default function Suppliers() {
 													) : (
 														<p className="font-medium text-gray-500 mt-1">Este Fornecedor ainda nao realizou uma venda.</p>
 													)}
+												</div>
+
+												<div>
+													<p className="text-xs text-gray-500">Total adiantado</p>
+													<p className="font-medium text-gray-800">{formatMoney(totalAdvanced)}</p>
 												</div>
 
 												<div>

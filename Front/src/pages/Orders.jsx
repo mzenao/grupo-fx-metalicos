@@ -35,7 +35,8 @@ import {
 	fetchEmployees,
 	fetchSuppliers,
 } from "@/services/entityData";
-import { fetchPendingAdvancesForSupplier } from "@/services/advancesData";
+import SupplierAdvanceBalances from "@/components/internal/SupplierAdvanceBalances";
+import useSupplierAdvanceBalances from "@/hooks/useSupplierAdvanceBalances";
 import "react-datepicker/dist/react-datepicker.css";
 
 registerLocale("pt-BR", ptBR);
@@ -377,7 +378,7 @@ export default function Orders() {
 	const [error, setError] = useState("");
 	const [purchases, setPurchases] = useState([]);
 	const [suppliers, setSuppliers] = useState([]);
-	const [pendingAdvances, setPendingAdvances] = useState([]);
+	const [observation, setObservation] = useState("");
 	const [applyAdvance, setApplyAdvance] = useState(false);
 	const [advanceValue, setAdvanceValue] = useState("");
 	const [advanceValueDraft, setAdvanceValueDraft] = useState("");
@@ -404,6 +405,7 @@ export default function Orders() {
 	const [editTotalValue, setEditTotalValue] = useState("");
 	const [editImpurityPercentage, setEditImpurityPercentage] = useState("");
 	const [editDatetime, setEditDatetime] = useState(null);
+	const [editObservation, setEditObservation] = useState("");
 	const [editAttachments, setEditAttachments] = useState([]);
 	const [editNewAttachments, setEditNewAttachments] = useState([]);
 	const [editDragActive, setEditDragActive] = useState(false);
@@ -445,43 +447,17 @@ export default function Orders() {
 		};
 	}, []);
 
-	useEffect(() => {
-		let mounted = true;
+	const supplierBalances = useSupplierAdvanceBalances(SupplierId);
 
-		if (!SupplierId) {
-			setPendingAdvances([]);
-			setApplyAdvance(false);
-			setAdvanceValue("");
-			setIsEditingAdvanceValue(false);
-			setIsAdvanceValueCustomized(false);
-			return () => {
-				mounted = false;
-			};
-		}
-
+	const handleSupplierSelect = (supplierId) => {
+		if (supplierId === SupplierId) return;
+		setSupplierId(supplierId);
 		setApplyAdvance(false);
 		setAdvanceValue("");
+		setAdvanceValueDraft("");
 		setIsEditingAdvanceValue(false);
 		setIsAdvanceValueCustomized(false);
-
-		fetchPendingAdvancesForSupplier(SupplierId)
-			.then((data) => {
-				if (!mounted) return;
-				setPendingAdvances(Array.isArray(data) ? data : []);
-				if (!Array.isArray(data) || data.length === 0) {
-					setApplyAdvance(false);
-				}
-			})
-			.catch(() => {
-				if (!mounted) return;
-				setPendingAdvances([]);
-				setApplyAdvance(false);
-			});
-
-		return () => {
-			mounted = false;
-		};
-	}, [SupplierId]);
+	};
 
 	useEffect(() => {
 		if (applyAdvance && !isAdvanceValueCustomized) {
@@ -514,25 +490,23 @@ export default function Orders() {
 
 	const selectedSupplier = SupplierId ? suppliersById.get(SupplierId) : null;
 	const selectedSupplierPix = getSupplierPixInfo(selectedSupplier);
-	const hasPendingAdvances = pendingAdvances.length > 0;
-	const totalPendingAdvanceValue = useMemo(() => {
-		return pendingAdvances.reduce((sum, item) => sum + (Number(item.value_remaining) || 0), 0);
-	}, [pendingAdvances]);
+	const hasPendingAdvances = (supplierBalances?.openCount ?? 0) > 0;
+	const canApplyPurchaseToBalance = Boolean(supplierBalances && !supplierBalances.failed);
+	const applyPurchaseLabel = hasPendingAdvances ? "Abater adiantamento e gerar saldo com o excedente" : "Gerar saldo positivo";
+	const totalPendingAdvanceValue = supplierBalances?.debt ?? 0;
+	const currentCredit = supplierBalances?.positive ?? 0;
 	const advancePreview = useMemo(() => {
 		if (!applyAdvance) return null;
 
 		const purchaseValue = Number(totalValue) || 0;
 		const valueToApply = Number(advanceValue) || 0;
-		const currentCredit = Number(selectedSupplier?.advanceCreditBalance || 0);
 		const abatementValue = Math.min(totalPendingAdvanceValue, valueToApply);
 		const paidValue = Math.max(purchaseValue - valueToApply, 0);
 		const debtAfter = Math.max(totalPendingAdvanceValue - valueToApply, 0);
-		const creditAfter = debtAfter > 0
-			? currentCredit
-			: currentCredit + Math.max(valueToApply - totalPendingAdvanceValue, 0);
+		const creditAfter = currentCredit + Math.max(valueToApply - totalPendingAdvanceValue, 0);
 
 		return { abatementValue, paidValue, debtAfter, creditAfter };
-	}, [advanceValue, applyAdvance, selectedSupplier, totalPendingAdvanceValue, totalValue]);
+	}, [advanceValue, applyAdvance, currentCredit, totalPendingAdvanceValue, totalValue]);
 
 	const handleApplyAdvanceChange = (checked) => {
 		setApplyAdvance(checked);
@@ -940,6 +914,7 @@ export default function Orders() {
 		setEditTotalValue(purchase.value || "");
 		setEditImpurityPercentage(purchase.impurityPercentage || "");
 		setEditDatetime(safeDate);
+		setEditObservation(purchase.observation ?? "");
 		setEditAttachments([...(purchase.attachments || [])]);
 		setEditNewAttachments([]);
 		setEditError("");
@@ -1119,6 +1094,7 @@ export default function Orders() {
 				weight: editWeight,
 				value: editTotalValue,
 				purchase_datetime: formatDateTimeForApi(editDatetime),
+				observation: editObservation,
 			});
 			for (const file of editNewAttachments) {
 				await uploadAttachment({ purchaseId: editingPurchaseId, file });
@@ -1203,6 +1179,7 @@ export default function Orders() {
 				weight,
 				value: totalValue,
 				purchase_datetime: formatDateTimeForApi(datetime),
+					observation,
 					apply_advance: applyAdvance,
 					advance_value: applyAdvance ? advanceValue : undefined,
 				},
@@ -1227,7 +1204,7 @@ export default function Orders() {
 			setImpurityPercentage("");
 			setDatetime(null);
 			setAttachments([]);
-			setPendingAdvances([]);
+			setObservation("");
 			setApplyAdvance(false);
 			setAdvanceValue("");
 			setAdvanceValueDraft("");
@@ -1283,7 +1260,7 @@ export default function Orders() {
 							placeholder="Pesquisar Fornecedor..."
 							options={supplierOptions}
 							selectedId={SupplierId}
-							onSelect={setSupplierId}
+							onSelect={handleSupplierSelect}
 						/>
 
 						<SearchSelect
@@ -1298,36 +1275,27 @@ export default function Orders() {
 							<div className={`md:col-span-2 rounded-lg border px-3 py-2.5 ${
 								hasPendingAdvances
 									? "border-emerald-200 bg-emerald-50/60"
-									: "border-red-200 bg-red-50/70"
+									: "border-amber-200 bg-amber-50/60"
 							}`}>
 								<div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(220px,0.72fr)] md:items-start">
 									<div className="flex items-start gap-2.5">
-										{hasPendingAdvances && (
+										{canApplyPurchaseToBalance && (
 											<input
 												type="checkbox"
+												id="purchase-apply-balance"
 												checked={applyAdvance}
 												onChange={(e) => handleApplyAdvanceChange(e.target.checked)}
 												className="mt-0.5 h-3.5 w-3.5 rounded border-emerald-400 accent-emerald-600 checked:bg-emerald-600 checked:border-emerald-600 focus:ring-emerald-500"
 											/>
 										)}
 										<div className="space-y-0.5 leading-tight">
-											<p className={`text-sm font-semibold ${hasPendingAdvances ? "text-emerald-900" : "text-red-900"}`}>
-												{hasPendingAdvances
-													? "Abater adiantamento / gerar saldo positivo"
-													: "Sem adiantamento em aberto"}
-											</p>
-											<p className={`text-xs ${hasPendingAdvances ? "text-emerald-800" : "text-red-800"}`}>
-												{hasPendingAdvances
-													? `Existe(m) ${pendingAdvances.length} adiantamento(s) pendente(s) para este fornecedor.`
-													: "Este fornecedor nao possui adiantamentos pendentes para abater nesta compra."}
-											</p>
-											{hasPendingAdvances && (
-												<p className="text-[11px] text-emerald-700">
-													Saldo devedor disponivel: {formatMoney(totalPendingAdvanceValue)}
-													{selectedSupplier?.advanceCreditBalance > 0 ? ` | Saldo positivo atual: ${formatMoney(selectedSupplier.advanceCreditBalance)}` : ""}
-												</p>
+											{canApplyPurchaseToBalance && (
+												<label htmlFor="purchase-apply-balance" className="block text-sm font-semibold text-gray-800">
+													{applyPurchaseLabel}
+												</label>
 											)}
-											{hasPendingAdvances && advancePreview && (
+											<SupplierAdvanceBalances balances={supplierBalances} />
+											{canApplyPurchaseToBalance && advancePreview && (
 												<div className="space-y-1 pt-1">
 													<div className="relative max-w-xs">
 														<input
@@ -1337,7 +1305,8 @@ export default function Orders() {
 															step="0.01"
 															autoFocus={isEditingAdvanceValue}
 															readOnly={!isEditingAdvanceValue}
-															placeholder="Valor à ser abatido"
+															aria-label="Valor da compra destinado ao saldo"
+															placeholder="Valor destinado ao saldo"
 															value={isEditingAdvanceValue ? advanceValueDraft : advanceValue}
 															onChange={(event) => setAdvanceValueDraft(event.target.value)}
 															className={`h-9 w-full rounded-lg border border-emerald-200 bg-white px-3 text-sm text-slate-800 outline-none ${isEditingAdvanceValue ? "pr-20 focus:ring-2 focus:ring-emerald-200" : "pr-11"}`}
@@ -1354,9 +1323,10 @@ export default function Orders() {
 														</div>
 													</div>
 													<p className="text-[11px] font-semibold text-emerald-800">
-														Valor abatido: {formatMoney(advancePreview.abatementValue)} / Valor pago: {formatMoney(advancePreview.paidValue)}. {advancePreview.debtAfter > 0
-															? `Após a compra, ainda deve ${formatMoney(advancePreview.debtAfter)}.`
-															: `Após a compra, saldo positivo de ${formatMoney(advancePreview.creditAfter)}.`}
+														Valor abatido {formatMoney(advancePreview.abatementValue)} · Valor pago {formatMoney(advancePreview.paidValue)}
+													</p>
+													<p className="text-[11px] text-emerald-800">
+														Após a compra, saldo devedor {formatMoney(advancePreview.debtAfter)} e saldo positivo {formatMoney(advancePreview.creditAfter)}.
 													</p>
 												</div>
 											)}
@@ -1364,10 +1334,10 @@ export default function Orders() {
 									</div>
 
 									<div className={`self-start rounded-lg border bg-white/80 px-3 py-2 shadow-sm ${
-										hasPendingAdvances ? "border-emerald-200" : "border-red-200"
+										hasPendingAdvances ? "border-emerald-200" : "border-amber-200"
 									}`}>
 										<div className={`flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] ${
-											hasPendingAdvances ? "text-emerald-700" : "text-red-700"
+											hasPendingAdvances ? "text-emerald-700" : "text-amber-900"
 										}`}>
 											<KeyRound className="h-3.5 w-3.5" />
 											<span>Pix do fornecedor</span>
@@ -1376,12 +1346,12 @@ export default function Orders() {
 											<span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
 												hasPendingAdvances
 													? "bg-emerald-100 text-emerald-800"
-													: "bg-red-100 text-red-800"
+													: "bg-amber-100 text-amber-900"
 											}`}>
 												{selectedSupplierPix.typeLabel}
 											</span>
 											<span className={`break-all text-sm font-semibold ${
-												hasPendingAdvances ? "text-emerald-950" : "text-red-950"
+												hasPendingAdvances ? "text-emerald-950" : "text-amber-950"
 											}`}>
 												{selectedSupplierPix.value}
 											</span>
@@ -1500,6 +1470,8 @@ export default function Orders() {
 							/>
 						</div>
 					</div>
+
+					<PurchaseObservation value={observation} onChange={setObservation} />
 
 					<div>
 						<label className="block text-sm font-medium mb-2 text-[#4a3918]">Comprovantes *</label>
@@ -1637,13 +1609,18 @@ export default function Orders() {
 										<p><span className="text-gray-500">Valor/kg:</span> {purchaseValuePerKg.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
 										<p><span className="text-gray-500">Impureza:</span> {Number(purchase.impurityPercentage || 0).toLocaleString("pt-BR")}%</p>
 										<p><span className="text-gray-500">Valor total:</span> {Number(purchase.value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
-										{Number(purchase.advanceAbatementValue || 0) > 0 && (
+										{Number(purchase.advanceAppliedValue || 0) > 0 && (
 											<p><span className="text-gray-500">Valor abatido / valor pago:</span> {formatMoney(purchase.advanceAbatementValue)} / {formatMoney(Math.max(Number(purchase.value || 0) - Number(purchase.advanceAppliedValue || 0), 0))}</p>
 										)}
 										{Number(purchase.advanceCreditAfter || 0) > 0 && (
 											<p><span className="text-gray-500">Saldo positivo:</span> {formatMoney(purchase.advanceCreditAfter)}</p>
 										)}
 									</div>
+									{purchase.observation && (
+										<p className="mt-2 whitespace-pre-wrap break-words text-sm text-gray-700">
+											<span className="font-medium">Observação</span>{" "}{purchase.observation}
+										</p>
+									)}
 									<p className="text-xs text-gray-500 mt-2">
 										Comprovantes: {purchase.attachmentNames.join(", ")}
 									</p>
@@ -1784,6 +1761,8 @@ export default function Orders() {
 													/>
 												</div>
 											</div>
+
+											<PurchaseObservation value={editObservation} onChange={setEditObservation} />
 
 											<div>
 												<label className="block text-sm font-medium mb-2 text-[#4a3918]">Comprovantes *</label>
@@ -1955,6 +1934,21 @@ export default function Orders() {
 				loading={deletingAttachment}
 			/>
 		</div>
+	);
+}
+
+function PurchaseObservation({ value, onChange }) {
+	return (
+		<label className="block text-sm font-medium text-[#4a3918]">
+			Observação (opcional)
+			<textarea
+				name="observation"
+				rows={3}
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+				className="mt-1 block w-full rounded-lg border border-[#d6ab4a]/50 bg-white px-3 py-2 outline-none focus:ring-2 focus:ring-[#d6ab4a]/30"
+			/>
+		</label>
 	);
 }
 

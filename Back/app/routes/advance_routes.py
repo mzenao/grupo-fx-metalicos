@@ -59,10 +59,18 @@ def _build_advance_notification_message(advance) -> str:
 		).scalar()
 		total_pending = result or Decimal("0.00")
 
+	credit_lines = ""
+	if advance.credit_used:
+		credit_lines = (
+			f"• Saldo positivo utilizado: R$ {_format_brl(advance.credit_used)}\n"
+			f"• Total pago: R$ {_format_brl(advance.payout_total)}\n"
+		)
+
 	return (
 		f"Prezado(a), {supplier_name}.\n\n"
 		"Grupo FX Metálicos informa que seu adiantamento foi registrado com sucesso.\n\n"
 		f"• Valor total do adiantamento: R$ {_format_brl(advance.value_total)}\n"
+		f"{credit_lines}"
 		f"• Saldo Devedor atual do adiantamento: R$ {_format_brl(advance.value_remaining)}\n"
 		f"• Saldo Devedor Total dos adiantamentos pendentes: R$ {_format_brl(total_pending)}\n"
 		f"• Status: {str(advance.status or 'pendente').capitalize()}\n"
@@ -177,6 +185,7 @@ def create_advance_with_attachments_route():
 		"supplier_id": request.form.get("supplier_id"),
 		"employee_id": request.form.get("employee_id"),
 		"value_total": request.form.get("value_total") or request.form.get("value"),
+		"credit_to_use": request.form.get("credit_to_use"),
 		"advance_datetime": request.form.get("advance_datetime") or request.form.get("data"),
 	}
 	files = request.files.getlist("files")

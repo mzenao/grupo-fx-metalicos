@@ -75,7 +75,11 @@ function Movement({ movement }) {
           <InfoField label="Valor aplicado ao saldo" value={money(movement.advance_applied_value)} />
           {!!movement.advance_id && <InfoField label="Adiantamento vinculado" value={`#${movement.advance_id}`} />}
         </> : <>
-          <InfoField label="Valor registrado" value={money(movement.value_total)} />
+          <InfoField label="Valor do adiantamento" value={money(movement.value_total)} />
+          {movement.credit_used > 0 && <>
+            <InfoField label="Saldo positivo utilizado" value={money(movement.credit_used)} />
+            <InfoField label="Total pago" value={money(movement.payout_total)} />
+          </>}
           <InfoField label="Saldo devedor atual do adiantamento" value={money(movement.value_remaining)} />
           <InfoField label="Situação atual" value={movement.status === "pendente" ? "Pendente" : "Finalizado"} />
         </>}

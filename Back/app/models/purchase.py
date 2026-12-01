@@ -37,6 +37,7 @@ class Purchase(db.Model):
 		nullable=False,
 	)
 	material_types_extra: Mapped[str | None] = mapped_column(Text, nullable=True)
+	observation: Mapped[str | None] = mapped_column(Text, nullable=True)
 	advance_id: Mapped[int | None] = mapped_column(
 		db.BigInteger,
 		ForeignKey("advances.id", ondelete="RESTRICT"),
@@ -64,7 +65,7 @@ class Purchase(db.Model):
 		cascade="all, delete-orphan",
 	)
 
-	def to_dict(self) -> dict:
+	def to_dict(self, *, include_observation: bool = False) -> dict:
 		extra_materials: list[str] = []
 		raw_extra = (self.material_types_extra or "").strip()
 		if raw_extra.startswith("["):
@@ -75,7 +76,7 @@ class Purchase(db.Model):
 			except (TypeError, ValueError, json.JSONDecodeError):
 				extra_materials = []
 
-		return {
+		data = {
 			"id": self.id,
 			"supplier_id": self.supplier_id,
 			"supplier_code": self.supplier.supplier_code if self.supplier else None,
@@ -96,3 +97,6 @@ class Purchase(db.Model):
 			"receipts_notified_at": self.receipts_notified_at.isoformat() if self.receipts_notified_at else None,
 			"created_at": self.created_at.isoformat(),
 		}
+		if include_observation:
+			data["observation"] = self.observation
+		return data

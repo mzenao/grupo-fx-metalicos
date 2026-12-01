@@ -30,6 +30,7 @@ function mapPurchaseFromApi(item, refs) {
     materialTypeId: item.material_type_id,
     materialTypeName: material?.label || "",
     materialsExtra: extraMaterials,
+    observation: item.observation ?? "",
     advanceId: item.advance_id ?? null,
     advanceAbatementValue: String(item.advance_abatement_value ?? "0"),
     advanceAppliedValue: String(item.advance_applied_value ?? item.advance_abatement_value ?? "0"),
@@ -92,6 +93,9 @@ export async function createPurchaseWithAttachments({ purchasePayload, files }) 
   formData.append("weight", String(purchasePayload.weight));
   formData.append("value", String(purchasePayload.value));
   formData.append("purchase_datetime", String(purchasePayload.purchase_datetime));
+  if (purchasePayload.observation) {
+    formData.append("observation", purchasePayload.observation);
+  }
   if (purchasePayload.apply_advance) {
     formData.append("apply_advance", "true");
 	formData.append("advance_value", String(purchasePayload.advance_value));

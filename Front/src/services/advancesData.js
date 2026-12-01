@@ -17,6 +17,8 @@ function mapAdvanceFromApi(item, refs) {
     employeeId: item.employee_id,
     employeeName: employee?.name || `Funcionario #${item.employee_id}`,
     valueTotal: String(item.value_total ?? ""),
+    creditUsed: Number(item.credit_used ?? 0),
+    payoutTotal: Number(item.payout_total ?? item.value_total ?? 0),
     valueRemaining: String(item.value_remaining ?? ""),
     advanceDatetime: item.advance_datetime,
     status: item.status || "pendente",
@@ -63,6 +65,9 @@ export async function createAdvanceWithAttachments({ advancePayload, files }) {
   formData.append("supplier_id", String(advancePayload.supplier_id));
   formData.append("employee_id", String(advancePayload.employee_id));
   formData.append("value_total", String(advancePayload.value_total));
+  if (advancePayload.credit_to_use > 0) {
+    formData.append("credit_to_use", String(advancePayload.credit_to_use));
+  }
   formData.append("advance_datetime", String(advancePayload.advance_datetime));
 
   for (const file of files || []) {

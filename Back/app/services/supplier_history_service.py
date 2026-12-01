@@ -82,6 +82,7 @@ def get_supplier_history(supplier_id, params):
     # Current balances must never inherit the report's date/type/status filters.
     debt = db.session.query(func.sum(Advance.value_remaining)).filter(
         Advance.supplier_id == supplier_id,
+        Advance.status == "pendente",
     ).scalar() or ZERO
 
     purchases = []

@@ -321,7 +321,12 @@ def list_purchases_route():
 @login_required
 @roles_required("admin", "employee", "supplier")
 def get_purchase_route(purchase_id: int):
-	return success_response("Purchase fetched successfully", get_purchase(purchase_id).to_dict())
+	current_user = g.current_user
+	purchase = get_purchase(purchase_id)
+	return success_response(
+		"Purchase fetched successfully",
+		purchase.to_dict(include_observation=current_user.role in {"admin", "employee"}),
+	)
 
 
 @purchase_bp.post("")
@@ -330,7 +335,7 @@ def get_purchase_route(purchase_id: int):
 def create_purchase_route():
 	payload = request.get_json(silent=True) or {}
 	purchase = create_purchase(payload)
-	return success_response("Purchase created successfully", purchase.to_dict(), 201)
+	return success_response("Purchase created successfully", purchase.to_dict(include_observation=True), 201)
 
 
 @purchase_bp.post("/with-attachments")
@@ -342,6 +347,7 @@ def create_purchase_with_attachments_route():
 		"employee_id": request.form.get("employee_id"),
 		"material_type_id": request.form.get("material_type_id"),
 		"material_types_extra": request.form.get("material_types_extra"),
+		"observation": request.form.get("observation"),
 		"impurity_percentage": request.form.get("impurity_percentage"),
 		"weight": request.form.get("weight"),
 		"value": request.form.get("value"),
@@ -351,7 +357,7 @@ def create_purchase_with_attachments_route():
 	}
 	files = request.files.getlist("files")
 	purchase = create_purchase_with_attachments(payload, files)
-	return success_response("Purchase created successfully", purchase.to_dict(), 201)
+	return success_response("Purchase created successfully", purchase.to_dict(include_observation=True), 201)
 
 
 @purchase_bp.put("/<int:purchase_id>")
@@ -360,7 +366,7 @@ def create_purchase_with_attachments_route():
 def update_purchase_route(purchase_id: int):
 	payload = request.get_json(silent=True) or {}
 	purchase = update_purchase(purchase_id, payload)
-	return success_response("Purchase updated successfully", purchase.to_dict())
+	return success_response("Purchase updated successfully", purchase.to_dict(include_observation=True))
 
 
 @purchase_bp.delete("/<int:purchase_id>")

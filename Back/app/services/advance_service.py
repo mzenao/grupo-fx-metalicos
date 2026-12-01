@@ -10,9 +10,10 @@ from app.models.advance_attachment import AdvanceAttachment
 from app.models.employee import Employee
 from app.models.supplier import Supplier
 from app.services.storage_service import save_attachment_file
+from app.services.supplier_service import lock_supplier_for_balance
 from app.utils.datetime_utils import parse_iso_datetime
 from app.utils.file_utils import is_allowed_extension
-from app.utils.validators import to_decimal, validate_non_negative_value
+from app.utils.validators import to_decimal
 
 
 def _parse_int_field(value, field_name: str) -> int:
@@ -93,24 +94,41 @@ def get_advance(advance_id: int) -> Advance:
 	return advance
 
 
-def create_advance(payload: dict) -> Advance:
+def _build_advance(payload: dict) -> Advance:
 	value_total = to_decimal(payload.get("value_total") or payload.get("value"))
-	if not validate_non_negative_value(value_total) or value_total <= 0:
+	if not value_total.is_finite() or _normalize_value(value_total) <= 0:
 		raise ValueError("Value must be greater than zero")
+	value_total = _normalize_value(value_total)
+
+	credit_used = to_decimal(payload.get("credit_to_use", 0) or 0)
+	if not credit_used.is_finite() or credit_used < 0 or credit_used != _normalize_value(credit_used):
+		raise ValueError("Informe um valor válido de saldo positivo")
 
 	supplier_id = _resolve_supplier_id(payload.get("supplier_id"))
 	employee_id = _parse_int_field(payload.get("employee_id"), "employee_id")
 	_validate_foreign_keys(supplier_id, employee_id)
+	advance_datetime = parse_iso_datetime(payload.get("advance_datetime") or payload.get("data"))
 
-	advance = Advance(
+	# Keep the credit read and debit in the same transaction as the advance.
+	supplier = lock_supplier_for_balance(supplier_id)
+	if credit_used > (supplier.advance_credit_balance or 0):
+		raise ValueError("O saldo positivo disponível mudou. Selecione o fornecedor novamente.")
+	if credit_used:
+		supplier.advance_credit_balance -= credit_used
+
+	return Advance(
 		supplier_id=supplier_id,
 		employee_id=employee_id,
-		value_total=_normalize_value(value_total),
-		value_remaining=_normalize_value(value_total),
-		advance_datetime=parse_iso_datetime(payload.get("advance_datetime") or payload.get("data")),
+		value_total=value_total,
+		credit_used=credit_used,
+		value_remaining=value_total,
+		advance_datetime=advance_datetime,
 		status="pendente",
 	)
 
+
+def create_advance(payload: dict) -> Advance:
+	advance = _build_advance(payload)
 	db.session.add(advance)
 	db.session.commit()
 	return advance
@@ -126,22 +144,7 @@ def create_advance_with_attachments(payload: dict, files: list) -> Advance:
 		if not is_allowed_extension(file.filename):
 			raise ValueError("File extension not allowed")
 
-	value_total = to_decimal(payload.get("value_total") or payload.get("value"))
-	if not validate_non_negative_value(value_total) or value_total <= 0:
-		raise ValueError("Value must be greater than zero")
-
-	supplier_id = _resolve_supplier_id(payload.get("supplier_id"))
-	employee_id = _parse_int_field(payload.get("employee_id"), "employee_id")
-	_validate_foreign_keys(supplier_id, employee_id)
-
-	advance = Advance(
-		supplier_id=supplier_id,
-		employee_id=employee_id,
-		value_total=_normalize_value(value_total),
-		value_remaining=_normalize_value(value_total),
-		advance_datetime=parse_iso_datetime(payload.get("advance_datetime") or payload.get("data")),
-		status="pendente",
-	)
+	advance = _build_advance(payload)
 
 	saved_paths: list[str] = []
 	try:
@@ -182,9 +185,7 @@ def apply_pending_advance(
 	if purchase_value <= 0:
 		return None
 
-	supplier = Supplier.query.get(supplier_id)
-	if not supplier:
-		raise ValueError("Supplier not found")
+	supplier = lock_supplier_for_balance(supplier_id)
 
 	query = Advance.query.filter(Advance.supplier_id == supplier_id, Advance.status == "pendente")
 	if advance_id is not None:
@@ -246,15 +247,29 @@ def apply_pending_advance(
 	}
 
 
-def update_advance(advance_id: int, payload: dict) -> Advance:
+def _get_advance_for_balance_change(advance_id: int) -> tuple[Advance, Supplier]:
 	advance = get_advance(advance_id)
+	supplier = lock_supplier_for_balance(advance.supplier_id)
+	# Refresh after acquiring the same supplier lock used by purchase abatements.
+	advance = db.session.get(Advance, advance_id, populate_existing=True)
+	if not advance:
+		raise ValueError("Advance not found")
+	if advance.supplier_id != supplier.id:
+		raise ValueError("O fornecedor deste adiantamento mudou. Atualize a página.")
+	return advance, supplier
+
+
+def update_advance(advance_id: int, payload: dict) -> Advance:
+	advance, supplier = _get_advance_for_balance_change(advance_id)
 
 	supplier_id = _resolve_supplier_id(payload.get("supplier_id", advance.supplier_id))
+	if advance.credit_used and supplier_id != supplier.id:
+		raise ValueError("O fornecedor de um adiantamento com saldo positivo utilizado não pode ser alterado")
 	employee_id = _parse_int_field(payload.get("employee_id", advance.employee_id), "employee_id")
 	_validate_foreign_keys(supplier_id, employee_id)
 
 	value_total = to_decimal(payload.get("value_total", advance.value_total))
-	if not validate_non_negative_value(value_total) or value_total <= 0:
+	if not value_total.is_finite() or _normalize_value(value_total) <= 0:
 		raise ValueError("Value must be greater than zero")
 
 	old_value_total = _normalize_value(to_decimal(advance.value_total))
@@ -287,6 +302,8 @@ def update_advance(advance_id: int, payload: dict) -> Advance:
 
 
 def delete_advance(advance_id: int) -> None:
-	advance = get_advance(advance_id)
+	advance, supplier = _get_advance_for_balance_change(advance_id)
+	if advance.credit_used:
+		supplier.advance_credit_balance = (supplier.advance_credit_balance or 0) + advance.credit_used
 	db.session.delete(advance)
 	db.session.commit()

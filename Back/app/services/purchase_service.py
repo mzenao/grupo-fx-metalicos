@@ -12,9 +12,10 @@ from app.models.purchase import Purchase
 from app.models.purchase_attachment import PurchaseAttachment
 from app.models.supplier import Supplier
 from app.services.storage_service import save_attachment_file
+from app.services.supplier_service import lock_supplier_for_balance
 from app.utils.datetime_utils import parse_iso_datetime
 from app.utils.file_utils import is_allowed_extension
-from app.utils.validators import to_decimal, validate_non_negative_value, validate_weight
+from app.utils.validators import normalize_string, to_decimal, validate_non_negative_value, validate_weight
 
 
 def _calculate_value_per_kg(value: Decimal, weight: Decimal) -> Decimal:
@@ -82,7 +83,7 @@ def _resolve_supplier_id(raw_supplier_ref) -> int:
 
 def list_purchases() -> list[dict]:
 	purchases = Purchase.query.order_by(Purchase.id.desc()).all()
-	return [purchase.to_dict() for purchase in purchases]
+	return [purchase.to_dict(include_observation=True) for purchase in purchases]
 
 
 def list_purchases_for_supplier(supplier_id: int) -> list[dict]:
@@ -134,6 +135,12 @@ def _is_truthy(value) -> bool:
 	return str(value).strip().lower() in {"1", "true", "yes", "on", "sim", "s"}
 
 
+def _parse_observation(value) -> str | None:
+	if value is not None and not isinstance(value, str):
+		raise ValueError("A observação deve ser um texto")
+	return normalize_string(value)
+
+
 def create_purchase(payload: dict) -> Purchase:
 	weight = to_decimal(payload.get("weight"))
 	value = to_decimal(payload.get("value"))
@@ -148,6 +155,7 @@ def create_purchase(payload: dict) -> Purchase:
 	material_types_extra = _normalize_material_selection(_parse_material_types_extra(payload.get("material_types_extra")))
 	_validate_foreign_keys(supplier_id, employee_id, material_type_id)
 	impurity_percentage = _parse_impurity_percentage(payload.get("impurity_percentage"))
+	observation = _parse_observation(payload.get("observation"))
 
 	advance_info = None
 	advance_value = Decimal("0.00")
@@ -172,6 +180,7 @@ def create_purchase(payload: dict) -> Purchase:
 		employee_id=employee_id,
 		material_type_id=material_type_id,
 		material_types_extra=_serialize_material_types_extra(material_types_extra),
+		observation=observation,
 		advance_id=advance_info["advance_id"] if advance_info else None,
 		weight=weight,
 		value=value,
@@ -212,6 +221,7 @@ def create_purchase_with_attachments(payload: dict, files: list) -> Purchase:
 	material_types_extra = _normalize_material_selection(_parse_material_types_extra(payload.get("material_types_extra")))
 	_validate_foreign_keys(supplier_id, employee_id, material_type_id)
 	impurity_percentage = _parse_impurity_percentage(payload.get("impurity_percentage"))
+	observation = _parse_observation(payload.get("observation"))
 
 	advance_info = None
 	advance_value = Decimal("0.00")
@@ -234,6 +244,7 @@ def create_purchase_with_attachments(payload: dict, files: list) -> Purchase:
 		employee_id=employee_id,
 		material_type_id=material_type_id,
 		material_types_extra=_serialize_material_types_extra(material_types_extra),
+		observation=observation,
 		advance_id=advance_info["advance_id"] if advance_info else None,
 		weight=weight,
 		value=value,
@@ -291,6 +302,13 @@ def update_purchase(purchase_id: int, payload: dict) -> Purchase:
 	if not validate_non_negative_value(value):
 		raise ValueError("Value must be greater than or equal to zero")
 
+	applied = purchase.advance_applied_value or Decimal("0.00")
+	if applied > 0 and (supplier_id != purchase.supplier_id or value < applied):
+		raise ValueError("A compra deve manter o fornecedor e cobrir o valor destinado ao saldo")
+
+	if "observation" in payload:
+		purchase.observation = _parse_observation(payload["observation"])
+
 	purchase.supplier_id = supplier_id
 	purchase.employee_id = employee_id
 	purchase.material_type_id = material_type_id
@@ -309,5 +327,18 @@ def update_purchase(purchase_id: int, payload: dict) -> Purchase:
 
 def delete_purchase(purchase_id: int) -> None:
 	purchase = get_purchase(purchase_id)
+	supplier = lock_supplier_for_balance(purchase.supplier_id)
+	purchase = db.session.get(Purchase, purchase_id, populate_existing=True)
+	if not purchase:
+		raise ValueError("Purchase not found")
+	if purchase.supplier_id != supplier.id:
+		raise ValueError("O fornecedor desta compra mudou. Atualize a página.")
+
+	credit_generated = (purchase.advance_applied_value or 0) - (purchase.advance_abatement_value or 0)
+	if credit_generated > 0:
+		current_credit = supplier.advance_credit_balance or Decimal("0.00")
+		if current_credit < credit_generated:
+			raise ValueError("O saldo positivo gerado por esta compra já foi utilizado")
+		supplier.advance_credit_balance = current_credit - credit_generated
 	db.session.delete(purchase)
 	db.session.commit()

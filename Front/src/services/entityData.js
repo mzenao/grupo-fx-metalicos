@@ -176,6 +176,11 @@ export async function fetchSuppliers() {
   return suppliers;
 }
 
+export async function fetchSupplier(supplierId) {
+  const payload = await apiRequest(`suppliers/${encodeURIComponent(supplierId)}`, { method: "GET" });
+  return mapSupplierFromApi(payload.data);
+}
+
 export async function createSupplier(payload) {
   const response = await apiRequest("suppliers", {
     method: "POST",

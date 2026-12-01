@@ -341,6 +341,13 @@ def get_supplier(supplier_id: int) -> Supplier:
 	return supplier
 
 
+def lock_supplier_for_balance(supplier_id: int) -> Supplier:
+	supplier = db.session.get(Supplier, supplier_id, with_for_update=True, populate_existing=True)
+	if not supplier:
+		raise ValueError("Fornecedor não encontrado")
+	return supplier
+
+
 def create_supplier(payload: dict) -> Supplier:
 	is_pf = bool(payload.get("is_pf"))
 	cpf = normalize_digits(payload.get("cpf"))
@@ -565,7 +572,7 @@ def _resolve_balance_employee_id(user: User | None) -> int:
 
 
 def update_supplier_balances(supplier_id: int, payload: dict, current_user: User | None = None) -> dict:
-	supplier = get_supplier(supplier_id)
+	supplier = lock_supplier_for_balance(supplier_id)
 	positive_balance = _to_money(payload.get("positive_balance"))
 	negative_balance = _to_money(payload.get("negative_balance"))
 

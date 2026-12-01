@@ -31,6 +31,8 @@ import {
 	fetchSuppliers,
 } from "@/services/entityData";
 import { fetchMe, getSessionUser } from "@/services/authApi";
+import SupplierAdvanceBalances from "@/components/internal/SupplierAdvanceBalances";
+import useSupplierAdvanceBalances from "@/hooks/useSupplierAdvanceBalances";
 import "react-datepicker/dist/react-datepicker.css";
 
 registerLocale("pt-BR", ptBR);
@@ -182,6 +184,7 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 	const [supplierId, setSupplierId] = useState(null);
 	const [employeeId, setEmployeeId] = useState(null);
 	const [valueTotal, setValueTotal] = useState("");
+	const [usePositiveCredit, setUsePositiveCredit] = useState(false);
 	const [advanceDatetime, setAdvanceDatetime] = useState(null);
 	const [attachments, setAttachments] = useState([]);
 	const [dragActive, setDragActive] = useState(false);
@@ -315,7 +318,9 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 		const total = visibleAdvances.length;
 		const pending = visibleAdvances.filter((advance) => advance.status === "pendente").length;
 		const finalized = visibleAdvances.filter((advance) => advance.status === "finalizado").length;
-		const remaining = visibleAdvances.reduce((sum, advance) => sum + (Number(advance.valueRemaining) || 0), 0);
+		const remaining = visibleAdvances.reduce((sum, advance) => (
+			advance.status === "pendente" ? sum + (Number(advance.valueRemaining) || 0) : sum
+		), 0);
 		const totalValue = visibleAdvances.reduce((sum, advance) => sum + (Number(advance.valueTotal) || 0), 0);
 		return { total, pending, finalized, remaining, totalValue };
 	}, [visibleAdvances]);
@@ -326,17 +331,23 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 		}
 
 		const visibleSupplierIds = new Set(visibleAdvances.map((advance) => advance.SupplierId).filter(Boolean));
-		if (visibleSupplierIds.size === 0 && searchId.trim()) return 0;
+		const isFiltered = Boolean(searchId.trim());
 		return suppliers.reduce((sum, supplier) => {
-			if (visibleSupplierIds.size > 0 && !visibleSupplierIds.has(supplier.id)) return sum;
+			if (isFiltered && !visibleSupplierIds.has(supplier.id)) return sum;
 			return sum + getSupplierPositiveBalance(supplier);
 		}, 0);
 	}, [currentSupplier, isSupplier, searchId, supplierMode, suppliers, visibleAdvances]);
 
-	const pendingAdvancesForSupplier = useMemo(() => {
-		if (!supplierId) return [];
-		return advances.filter((advance) => String(advance.SupplierId) === String(supplierId) && advance.status === "pendente");
-	}, [advances, supplierId]);
+	const supplierBalances = useSupplierAdvanceBalances(isCreateOpen ? supplierId : null);
+	const availableCredit = supplierBalances?.positive ?? 0;
+	const creditToUse = usePositiveCredit ? availableCredit : 0;
+	const advanceAmount = Number(valueTotal) || 0;
+	const payoutTotal = (Math.round(advanceAmount * 100) + Math.round(creditToUse * 100)) / 100;
+
+	const handleSupplierSelect = (id) => {
+		if (id !== supplierId) setUsePositiveCredit(false);
+		setSupplierId(id);
+	};
 
 	const handleFiles = (fileList) => {
 		const files = Array.from(fileList || []);
@@ -358,6 +369,7 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 
 	const handleSubmit = async (event) => {
 		event.preventDefault();
+		if (creating) return;
 		setError("");
 
 		if (!supplierId) {
@@ -372,6 +384,11 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 
 		if (!valueTotal || Number(valueTotal) <= 0) {
 			setError("Informe um valor valido.");
+			return;
+		}
+
+		if (usePositiveCredit && !creditToUse) {
+			setError("Aguarde a consulta do saldo positivo ou desmarque a opção de somar o crédito.");
 			return;
 		}
 
@@ -392,14 +409,14 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 					supplier_id: supplierId,
 					employee_id: employeeId,
 					value_total: valueTotal,
+					credit_to_use: creditToUse,
 					advance_datetime: advanceDatetime.toISOString(),
 				},
 				files: attachments,
 			});
 
-			const refreshed = await fetchAdvances();
-			setAdvances(refreshed);
 			setSupplierId(null);
+			setUsePositiveCredit(false);
 			setEmployeeId(null);
 			setValueTotal("");
 			setAdvanceDatetime(null);
@@ -410,6 +427,17 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 				title: "Adiantamento salvo",
 				message: "O adiantamento foi criado com sucesso.",
 			});
+			try {
+				const [refreshedAdvances, refreshedSuppliers] = await Promise.all([fetchAdvances(), fetchSuppliers()]);
+				setAdvances(refreshedAdvances);
+				setSuppliers(refreshedSuppliers);
+			} catch {
+				setInfoModal({
+					open: true,
+					title: "Adiantamento salvo",
+					message: "Atualize a página para consultar a lista e os saldos mais recentes.",
+				});
+			}
 		} catch (err) {
 			setError(err?.message || "Erro ao salvar adiantamento.");
 		} finally {
@@ -425,8 +453,14 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 		setDeletingAdvance(true);
 		try {
 			await deleteAdvance(advanceId, confirmDelete.password);
-			const refreshed = await fetchAdvances();
-			setAdvances(refreshed);
+			setAdvances((items) => items.filter((item) => item.id !== advanceId));
+			fetchSuppliers().then(setSuppliers).catch(() => {
+				setInfoModal({
+					open: true,
+					title: "Adiantamento removido",
+					message: "Atualize a página para consultar os saldos mais recentes.",
+				});
+			});
 			setConfirmDelete({ open: false, id: null, itemLabel: "", password: "" });
 			if (expandedAdvanceId === advanceId) {
 				setExpandedAdvanceId(null);
@@ -611,7 +645,10 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 				<div className="bg-white rounded-2xl border border-amber-100 shadow-sm p-5 sm:p-6">
 					<button
 						type="button"
-						onClick={() => setIsCreateOpen((prev) => !prev)}
+						onClick={() => {
+							setIsCreateOpen((prev) => !prev);
+							setUsePositiveCredit(false);
+						}}
 						className="w-full flex items-center justify-between gap-3 text-left"
 					>
 						<div className="flex items-center gap-3">
@@ -646,7 +683,7 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 										placeholder="Pesquisar fornecedor..."
 										options={supplierOptions}
 										selectedId={supplierId}
-										onSelect={setSupplierId}
+										onSelect={handleSupplierSelect}
 									/>
 
 									<SearchSelect
@@ -657,14 +694,38 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 										onSelect={setEmployeeId}
 									/>
 
+									{supplierId && (
+										<div className="md:col-span-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5">
+											<SupplierAdvanceBalances balances={supplierBalances} />
+											{availableCredit > 0 && (
+												<label className="mt-3 flex items-center gap-2 text-sm font-medium text-gray-800">
+													<input
+														type="checkbox"
+														checked={usePositiveCredit}
+														onChange={(event) => setUsePositiveCredit(event.target.checked)}
+														className="h-4 w-4 accent-[#b8891f]"
+													/>
+													Somar saldo positivo ao pagamento ({formatMoney(availableCredit)})
+												</label>
+											)}
+											{usePositiveCredit && creditToUse > 0 && advanceAmount > 0 && (
+												<div role="status" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-800">
+													<p>Total a pagar <strong>{formatMoney(payoutTotal)}</strong></p>
+													<p>Dívida gerada <strong>{formatMoney(advanceAmount)}</strong></p>
+												</div>
+											)}
+										</div>
+									)}
+
 									<div>
-										<label className="block text-sm font-medium mb-1 text-[#4a3918]">Valor total (R$) *</label>
+										<label htmlFor="advance-principal" className="block text-sm font-medium mb-1 text-[#4a3918]">Valor do adiantamento (R$) *</label>
 										<div className="relative">
 											<DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
 											<input
 												type="number"
 												step="0.01"
 												min="0"
+												id="advance-principal"
 												value={valueTotal}
 												onChange={(e) => setValueTotal(e.target.value)}
 												placeholder="Ex.: 1500"
@@ -829,8 +890,11 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 													<span className="text-gray-500">Funcionário:</span> {advance.employeeName}
 												</p>
 												<p>
-													<span className="text-gray-500">Valor total:</span> {formatMoney(advance.valueTotal)}
+													<span className="text-gray-500">Valor do adiantamento</span> {formatMoney(advance.valueTotal)}
 												</p>
+												{advance.creditUsed > 0 && (
+													<p><span className="text-gray-500">Total pago</span> {formatMoney(advance.payoutTotal)}</p>
+												)}
 												<p>
 													<span className="text-gray-500">Saldo devedor:</span> {formatMoney(advance.valueRemaining)}
 												</p>
@@ -846,6 +910,9 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 													<p className="text-xs text-gray-500">
 														Status: <span className="font-semibold text-gray-800">{advance.status || "pendente"}</span>
 													</p>
+													{advance.creditUsed > 0 && (
+														<p className="text-xs text-gray-500">Saldo positivo utilizado <strong>{formatMoney(advance.creditUsed)}</strong></p>
+													)}
 													<p className="text-xs text-gray-500">
 														Saldo positivo do fornecedor: <span className="font-semibold text-gray-800">{formatMoney(supplierPositiveBalance)}</span>
 													</p>
@@ -890,7 +957,7 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 																/>
 
 																<div>
-																	<label className="block text-sm font-medium mb-1 text-[#4a3918]">Valor total (R$) *</label>
+																	<label className="block text-sm font-medium mb-1 text-[#4a3918]">Valor do adiantamento (R$) *</label>
 																	<input
 																		type="number"
 																		step="0.01"
@@ -1103,7 +1170,13 @@ export default function AdiantamentosPage({ supplierMode = false, embedded = fal
 														<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 															<InfoSection label="Fornecedor" value={advance.SupplierName || "-"} />
 															<InfoSection label="Funcionário" value={advance.employeeName || "-"} />
-															<InfoSection label="Valor total" value={formatMoney(advance.valueTotal)} />
+															<InfoSection label="Valor do adiantamento" value={formatMoney(advance.valueTotal)} />
+															{advance.creditUsed > 0 && (
+																<>
+																	<InfoSection label="Saldo positivo utilizado" value={formatMoney(advance.creditUsed)} />
+																	<InfoSection label="Total pago" value={formatMoney(advance.payoutTotal)} />
+																</>
+															)}
 															<InfoSection label="Saldo devedor" value={formatMoney(advance.valueRemaining)} />
 															<InfoSection label="Saldo positivo" value={formatMoney(supplierPositiveBalance)} />
 															<InfoSection label="Data e Hora" value={formatDateTime(advance.advanceDatetime)} />
