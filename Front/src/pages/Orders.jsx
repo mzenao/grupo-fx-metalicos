@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import BankAccountDetails from "@/components/internal/BankAccountDetails";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import DatePicker, { registerLocale } from "react-datepicker";
 import { ptBR } from "date-fns/locale";
@@ -1340,22 +1341,26 @@ export default function Orders() {
 											hasPendingAdvances ? "text-emerald-700" : "text-amber-900"
 										}`}>
 											<KeyRound className="h-3.5 w-3.5" />
-											<span>Pix do fornecedor</span>
+											<span>{selectedSupplier?.bankAccount ? "Conta bancária do fornecedor" : "Pix do fornecedor"}</span>
 										</div>
-										<div className="mt-1.5 flex flex-wrap items-center gap-2">
-											<span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-												hasPendingAdvances
-													? "bg-emerald-100 text-emerald-800"
-													: "bg-amber-100 text-amber-900"
-											}`}>
-												{selectedSupplierPix.typeLabel}
-											</span>
-											<span className={`break-all text-sm font-semibold ${
-												hasPendingAdvances ? "text-emerald-950" : "text-amber-950"
-											}`}>
-												{selectedSupplierPix.value}
-											</span>
-										</div>
+										{selectedSupplier?.bankAccount ? (
+											<BankAccountDetails account={selectedSupplier.bankAccount} />
+										) : (
+											<div className="mt-1.5 flex flex-wrap items-center gap-2">
+												<span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+													hasPendingAdvances
+														? "bg-emerald-100 text-emerald-800"
+														: "bg-amber-100 text-amber-900"
+												}`}>
+													{selectedSupplierPix.typeLabel}
+												</span>
+												<span className={`break-all text-sm font-semibold ${
+													hasPendingAdvances ? "text-emerald-950" : "text-amber-950"
+												}`}>
+													{selectedSupplierPix.value}
+												</span>
+											</div>
+										)}
 									</div>
 								</div>
 							</div>
@@ -1938,17 +1943,22 @@ export default function Orders() {
 }
 
 function PurchaseObservation({ value, onChange }) {
+	const fieldId = useId();
+
 	return (
-		<label className="block text-sm font-medium text-[#4a3918]">
-			Observação (opcional)
+		<div>
+			<label htmlFor={fieldId} className="block text-sm font-medium text-[#4a3918]">Observação (opcional)</label>
 			<textarea
+				id={fieldId}
+				aria-describedby={`${fieldId}-help`}
 				name="observation"
 				rows={3}
 				value={value}
 				onChange={(event) => onChange(event.target.value)}
 				className="mt-1 block w-full rounded-lg border border-[#d6ab4a]/50 bg-white px-3 py-2 outline-none focus:ring-2 focus:ring-[#d6ab4a]/30"
 			/>
-		</label>
+			<p id={`${fieldId}-help`} className="mt-1 text-xs text-gray-600">O fornecedor verá esta observação na mensagem de confirmação da compra.</p>
+		</div>
 	);
 }
 

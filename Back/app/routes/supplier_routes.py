@@ -1,4 +1,4 @@
-from flask import Blueprint, g, request
+from flask import Blueprint, abort, g, request
 
 from app.middlewares.auth_middleware import login_required
 from app.middlewares.role_middleware import roles_required
@@ -41,6 +41,9 @@ def list_suppliers_route():
 @login_required
 @roles_required("admin", "employee", "supplier")
 def get_supplier_route(supplier_id: int):
+	user = g.current_user
+	if user.role == "supplier" and (user.supplier is None or user.supplier.id != supplier_id):
+		abort(404)
 	return success_response("Supplier fetched successfully", get_supplier(supplier_id).to_dict())
 
 
@@ -56,7 +59,7 @@ def get_supplier_history_route(supplier_id: int):
 @roles_required("admin", "employee")
 def create_supplier_route():
 	payload = request.get_json(silent=True) or {}
-	supplier = create_supplier(payload)
+	supplier = create_supplier(payload, allow_bank_account=True)
 	return success_response("Supplier created successfully", supplier.to_dict(), 201)
 
 

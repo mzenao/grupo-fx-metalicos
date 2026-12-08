@@ -216,6 +216,8 @@ def _build_purchase_notification_message(purchase) -> str:
 		supplier_name = supplier.name if supplier.is_pf else (supplier.company_name or supplier.name)
 
 	date_text = _format_purchase_datetime(purchase.purchase_datetime)
+	observation = (purchase.observation or "").strip()
+	observation_line = f"• Observação: {observation}\n" if observation else ""
 	materials_summary, materials_total = _build_purchase_materials_summary(purchase)
 	advance_abatement_value = float(getattr(purchase, "advance_abatement_value", 0) or 0)
 	advance_applied_value = float(getattr(purchase, "advance_applied_value", advance_abatement_value) or 0)
@@ -254,7 +256,8 @@ def _build_purchase_notification_message(purchase) -> str:
 		"O Grupo FX Metálicos informa que a operação foi concluída com sucesso.\n\n"
 		f"{materials_summary}\n\n"
 		f"{advance_lines}"
-		f"• Data: {date_text}\n\n"
+		f"• Data: {date_text}\n"
+		f"{observation_line}\n"
 		"Arquivos referentes à transação:\n"
 		f"{attachments_summary}\n\n"
 		f"{_build_portal_access_line()}\n\n"
@@ -427,6 +430,7 @@ def send_purchase_comprovantes_route(purchase_id: int):
 	email_sent = not email_pending
 	email_error = None
 	if supplier_email and email_pending:
+		is_first_email = len(email_pending) == len(purchase.attachments)
 		try:
 			email_attachments = _build_email_attachments(email_pending)
 			if not email_attachments:
@@ -436,7 +440,7 @@ def send_purchase_comprovantes_route(purchase_id: int):
 				subject=_build_purchase_receipt_subject(purchase),
 				# Resend rejects an empty body. A zero-width space satisfies validation
 				# without showing a new message to the supplier.
-				body_text=message if is_first_send else "\u200b",
+				body_text=message if is_first_email else "\u200b",
 				attachments=email_attachments,
 			)
 			for attachment in email_pending:

@@ -1,3 +1,4 @@
+import { BankAccountPanel } from "@/components/internal/BankAccountDetails";
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, Scale, DollarSign, ChevronDown, ChevronUp, Pencil, X, Check } from "lucide-react";
 import InternalSupplierLayout, { useSectionContext } from "@/layouts/InternalSupplierLayout";
@@ -743,6 +744,7 @@ function AccountPortalWrapper() {
     type: "info",
   });
   const currentSupplier = authUser?.supplier || null;
+  const bankAccount = currentSupplier?.bank_account;
 
   useEffect(() => {
     let mounted = true;
@@ -854,7 +856,7 @@ function AccountPortalWrapper() {
     event.preventDefault();
 
     const allowedPixTypes = isPf ? ["cpf", "phone", "email", "random"] : ["cnpj", "phone", "email", "random"];
-    if (!allowedPixTypes.includes(formData.pixKeyType)) {
+    if (!bankAccount && !allowedPixTypes.includes(formData.pixKeyType)) {
       setFeedbackModal({
         open: true,
         type: "error",
@@ -913,8 +915,7 @@ function AccountPortalWrapper() {
         estado: formData.estado,
         pais: formData.pais,
         cep: formData.cep,
-        pix_key_type: formData.pixKeyType,
-        pix_key_value: pixValue,
+        ...(!bankAccount && { pix_key_type: formData.pixKeyType, pix_key_value: pixValue }),
         current_password: formData.senhaAtual,
         new_password: formData.novaSenha,
       });
@@ -1023,46 +1024,50 @@ function AccountPortalWrapper() {
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1 ">Tipo da chave Pix</label>
-            <PixTypeSelect
-              value={formData.pixKeyType}
-              onChange={handlePixTypeChange}
-              options={isPf ? [
-                { value: "cpf", label: "CPF" },
-                { value: "phone", label: "Telefone" },
-                { value: "email", label: "Email" },
-                { value: "random", label: "Aleatória" },
-              ] : [
-                { value: "cnpj", label: "CNPJ" },
-                { value: "phone", label: "Telefone" },
-                { value: "email", label: "Email" },
-                { value: "random", label: "Aleatória" },
-              ]}
-            />
-          </div>
+          {bankAccount ? <BankAccountPanel account={bankAccount} /> : (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1 ">Tipo da chave Pix</label>
+                <PixTypeSelect
+                  value={formData.pixKeyType}
+                  onChange={handlePixTypeChange}
+                  options={isPf ? [
+                    { value: "cpf", label: "CPF" },
+                    { value: "phone", label: "Telefone" },
+                    { value: "email", label: "Email" },
+                    { value: "random", label: "Aleatória" },
+                  ] : [
+                    { value: "cnpj", label: "CNPJ" },
+                    { value: "phone", label: "Telefone" },
+                    { value: "email", label: "Email" },
+                    { value: "random", label: "Aleatória" },
+                  ]}
+                />
+              </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Chave Pix</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                autoFocus={isEditingPixKey}
-                readOnly={!isEditingPixKey}
-                value={isEditingPixKey ? pixKeyDraft : pixValue || ""}
-                onChange={(event) => setPixKeyDraft(event.target.value)}
-                className={`min-w-0 flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 ${isEditingPixKey ? "bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" : "bg-gray-50"}`}
-              />
-              {["phone", "email", "random"].includes(formData.pixKeyType) && (isEditingPixKey ? (
-                <>
-                  <PixIconButton variant="cancel" label="Cancelar edição" onClick={() => { setIsEditingPixKey(false); setPixKeyDraft(""); }}><X className="h-4 w-4" /></PixIconButton>
-                  <PixIconButton variant="confirm" label="Confirmar chave Pix" onClick={() => { setFormData((prev) => ({ ...prev, pixKeyValue: pixKeyDraft })); setIsEditingPixKey(false); }}><Check className="h-4 w-4" /></PixIconButton>
-                </>
-              ) : (
-                <PixIconButton label="Editar chave Pix" onClick={() => { setPixKeyDraft(pixValue || ""); setIsEditingPixKey(true); }}><Pencil className="h-4 w-4" /></PixIconButton>
-              ))}
-            </div>
-          </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Chave Pix</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    autoFocus={isEditingPixKey}
+                    readOnly={!isEditingPixKey}
+                    value={isEditingPixKey ? pixKeyDraft : pixValue || ""}
+                    onChange={(event) => setPixKeyDraft(event.target.value)}
+                    className={`min-w-0 flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 ${isEditingPixKey ? "bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" : "bg-gray-50"}`}
+                  />
+                  {["phone", "email", "random"].includes(formData.pixKeyType) && (isEditingPixKey ? (
+                    <>
+                      <PixIconButton variant="cancel" label="Cancelar edição" onClick={() => { setIsEditingPixKey(false); setPixKeyDraft(""); }}><X className="h-4 w-4" /></PixIconButton>
+                      <PixIconButton variant="confirm" label="Confirmar chave Pix" onClick={() => { setFormData((prev) => ({ ...prev, pixKeyValue: pixKeyDraft })); setIsEditingPixKey(false); }}><Check className="h-4 w-4" /></PixIconButton>
+                    </>
+                  ) : (
+                    <PixIconButton label="Editar chave Pix" onClick={() => { setPixKeyDraft(pixValue || ""); setIsEditingPixKey(true); }}><Pencil className="h-4 w-4" /></PixIconButton>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="rounded-lg bg-white p-0">
             <h4 className="text-sm font-semibold text-gray-900">Campos de Endereço</h4>

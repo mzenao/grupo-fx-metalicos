@@ -192,6 +192,7 @@ def get_me(user: User) -> dict:
 			"phone": supplier.phone,
 			"pix_key_type": supplier.pix_key_type,
 			"pix_key_value": supplier.pix_key_value,
+			"bank_account": supplier_data["bank_account"],
 		}
 	return data
 
@@ -258,6 +259,11 @@ def update_me(user: User, payload: dict) -> dict:
 		raise ValueError("Apenas fornecedores podem editar esta conta")
 
 	supplier = user.supplier
+	db.session.refresh(supplier, with_for_update=True)
+	if "bank_account" in payload or (
+		supplier.bank_account is not None and {"pix_key_type", "pix_key_value"} & payload.keys()
+	):
+		raise ValueError("Os dados bancários só podem ser alterados pelo cadastro interno")
 	is_pf = bool(supplier.is_pf)
 
 	document = normalize_digits(payload.get("document"))
@@ -282,15 +288,17 @@ def update_me(user: User, payload: dict) -> dict:
 	if User.query.filter(User.email == email, User.id != user.id).first():
 		raise ValueError("E-mail já está em uso")
 
-	pix_key_type = _normalize_pix_key_type(is_pf, normalize_string(payload.get("pix_key_type")))
-	pix_key_value = _resolve_pix_key_value(
-		pix_key_type,
-		cpf=cpf,
-		cnpj=cnpj,
-		phone=phone,
-		email=email,
-		pix_key_value=payload.get("pix_key_value", supplier.pix_key_value),
-	)
+	pix_key_type = pix_key_value = None
+	if supplier.bank_account is None:
+		pix_key_type = _normalize_pix_key_type(is_pf, normalize_string(payload.get("pix_key_type", supplier.pix_key_type)))
+		pix_key_value = _resolve_pix_key_value(
+			pix_key_type,
+			cpf=cpf,
+			cnpj=cnpj,
+			phone=phone,
+			email=email,
+			pix_key_value=payload.get("pix_key_value", supplier.pix_key_value),
+		)
 
 	new_password = payload.get("new_password") or ""
 	if new_password:

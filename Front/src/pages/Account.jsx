@@ -1,3 +1,4 @@
+import { BankAccountPanel } from "@/components/internal/BankAccountDetails";
 import { useEffect, useMemo, useState } from "react";
 import { Save, UserRound, Building2, Pencil, X, Check } from "lucide-react";
 import { fetchMe, getSessionUser, updateMyAccount } from "@/services/authApi";
@@ -47,6 +48,7 @@ export default function Account() {
 	});
 	const isSupplierUser = authUser?.role === "supplier";
 	const currentSupplier = authUser?.supplier || null;
+	const bankAccount = currentSupplier?.bank_account;
 
 	useEffect(() => {
 		let mounted = true;
@@ -153,7 +155,7 @@ export default function Account() {
 		event.preventDefault();
 
 		const allowedPixTypes = isPf ? ["cpf", "phone", "email", "random"] : ["cnpj", "phone", "email", "random"];
-		if (!allowedPixTypes.includes(formData.pixKeyType)) {
+		if (!bankAccount && !allowedPixTypes.includes(formData.pixKeyType)) {
 			setFeedbackModal({
 				open: true,
 				type: "error",
@@ -212,8 +214,7 @@ export default function Account() {
 				estado: formData.estado,
 				pais: formData.pais,
 				cep: formData.cep,
-				pix_key_type: formData.pixKeyType,
-				pix_key_value: pixValue,
+				...(!bankAccount && { pix_key_type: formData.pixKeyType, pix_key_value: pixValue }),
 				current_password: formData.senhaAtual,
 				new_password: formData.novaSenha,
 			});
@@ -333,50 +334,54 @@ export default function Account() {
 								value={formData.telefone} 
 								onChange={handleChange} 
 							/>
-							<label className="flex flex-col gap-2">
-								<span className="text-sm font-medium text-slate-700">Tipo da chave Pix</span>
-								<select
-									name="pixKeyType"
-									value={formData.pixKeyType}
-									onChange={handlePixTypeChange}
-								>
-									{isPf ? (
-										<>
-											<option value="cpf">CPF</option>
-											<option value="phone">Telefone</option>
-											<option value="email">Email</option>
-											<option value="random">Aleatória</option>
-										</>
-									) : (
-										<>
-											<option value="cnpj">CNPJ</option>
-											<option value="phone">Telefone</option>
-											<option value="email">Email</option>
-											<option value="random">Aleatória</option>
-										</>
-									)}
-								</select>
-							</label>
-							<label className="flex flex-col gap-2 md:col-span-2">
-								<span className="text-sm font-medium text-slate-700">Chave Pix</span>
-								<div className="flex items-center gap-2">
-									<input
-										autoFocus={isEditingPixKey}
-										value={isEditingPixKey ? pixKeyDraft : pixValue || ""}
-										onChange={(event) => setPixKeyDraft(event.target.value)}
-										readOnly={!isEditingPixKey}
-										className={`h-11 min-w-0 flex-1 rounded-xl border border-amber-100 px-3 text-slate-800 outline-none ${isEditingPixKey ? "bg-white focus:border-[#b8891f] focus:ring-2 focus:ring-amber-200" : "bg-slate-50"}`}
-									/>
-									{["phone", "email", "random"].includes(formData.pixKeyType) && (isEditingPixKey ? (
-										<>
-											<IconButton variant="cancel" label="Cancelar edição" onClick={() => { setIsEditingPixKey(false); setPixKeyDraft(""); }}><X className="h-4 w-4" /></IconButton>
-											<IconButton variant="confirm" label="Confirmar chave Pix" onClick={() => { setFormData((prev) => ({ ...prev, pixKeyValue: pixKeyDraft })); setIsEditingPixKey(false); }}><Check className="h-4 w-4" /></IconButton>
-										</>
-									) : (
-										<IconButton label="Editar chave Pix" onClick={() => { setPixKeyDraft(pixValue || ""); setIsEditingPixKey(true); }}><Pencil className="h-4 w-4" /></IconButton>
-									))}
-								</div>
-							</label>
+							{bankAccount ? <BankAccountPanel account={bankAccount} /> : (
+							  <>
+									<label className="flex flex-col gap-2">
+										<span className="text-sm font-medium text-slate-700">Tipo da chave Pix</span>
+										<select
+											name="pixKeyType"
+											value={formData.pixKeyType}
+											onChange={handlePixTypeChange}
+										>
+											{isPf ? (
+												<>
+													<option value="cpf">CPF</option>
+													<option value="phone">Telefone</option>
+													<option value="email">Email</option>
+													<option value="random">Aleatória</option>
+												</>
+											) : (
+												<>
+													<option value="cnpj">CNPJ</option>
+													<option value="phone">Telefone</option>
+													<option value="email">Email</option>
+													<option value="random">Aleatória</option>
+												</>
+											)}
+										</select>
+									</label>
+									<label className="flex flex-col gap-2 md:col-span-2">
+										<span className="text-sm font-medium text-slate-700">Chave Pix</span>
+										<div className="flex items-center gap-2">
+											<input
+												autoFocus={isEditingPixKey}
+												value={isEditingPixKey ? pixKeyDraft : pixValue || ""}
+												onChange={(event) => setPixKeyDraft(event.target.value)}
+												readOnly={!isEditingPixKey}
+												className={`h-11 min-w-0 flex-1 rounded-xl border border-amber-100 px-3 text-slate-800 outline-none ${isEditingPixKey ? "bg-white focus:border-[#b8891f] focus:ring-2 focus:ring-amber-200" : "bg-slate-50"}`}
+											/>
+											{["phone", "email", "random"].includes(formData.pixKeyType) && (isEditingPixKey ? (
+												<>
+													<IconButton variant="cancel" label="Cancelar edição" onClick={() => { setIsEditingPixKey(false); setPixKeyDraft(""); }}><X className="h-4 w-4" /></IconButton>
+													<IconButton variant="confirm" label="Confirmar chave Pix" onClick={() => { setFormData((prev) => ({ ...prev, pixKeyValue: pixKeyDraft })); setIsEditingPixKey(false); }}><Check className="h-4 w-4" /></IconButton>
+												</>
+											) : (
+												<IconButton label="Editar chave Pix" onClick={() => { setPixKeyDraft(pixValue || ""); setIsEditingPixKey(true); }}><Pencil className="h-4 w-4" /></IconButton>
+											))}
+										</div>
+									</label>
+							  </>
+							)}
 							<div className="md:col-span-2">
 								<div className="rounded-xl border border-amber-100 bg-amber-50/40 p-4">
 									<h3 className="text-sm font-semibold text-slate-900">Campos de Endereco</h3>

@@ -214,6 +214,32 @@ def _resolve_pix_key_value(
 	raise ValueError("Tipo de chave Pix inválido")
 
 
+def _normalize_bank_account(value) -> dict[str, str] | None:
+	if value is None:
+		return None
+	if not isinstance(value, dict):
+		raise ValueError("Informe os dados da conta bancária")
+
+	fields = {
+		"bank": ("Banco", 100),
+		"branch": ("Agência", 20),
+		"account": ("Conta com dígito", 30),
+		"account_type": ("Tipo de conta", 20),
+		"holder": ("Titular", 150),
+	}
+	account = {}
+	for key, (label, max_length) in fields.items():
+		raw_value = value.get(key)
+		cleaned = raw_value.strip() if isinstance(raw_value, str) else ""
+		if not cleaned or len(cleaned) > max_length or not cleaned.isprintable():
+			raise ValueError(f"{label} é obrigatório e deve ter até {max_length} caracteres")
+		account[key] = cleaned
+
+	if account["account_type"] not in {"corrente", "poupanca", "pagamento"}:
+		raise ValueError("Selecione um tipo de conta válido")
+	return account
+
+
 def _resolve_address_fields(payload: dict, supplier: Supplier | None = None) -> dict[str, str | None]:
 	base = {
 		"rua": normalize_string(getattr(supplier, "rua", None)),
@@ -348,7 +374,10 @@ def lock_supplier_for_balance(supplier_id: int) -> Supplier:
 	return supplier
 
 
-def create_supplier(payload: dict) -> Supplier:
+def create_supplier(payload: dict, *, allow_bank_account: bool = False) -> Supplier:
+	if "bank_account" in payload and not allow_bank_account:
+		raise ValueError("Conta bancária disponível apenas no cadastro interno")
+	bank_account = _normalize_bank_account(payload.get("bank_account"))
 	is_pf = bool(payload.get("is_pf"))
 	cpf = normalize_digits(payload.get("cpf"))
 	cnpj = normalize_digits(payload.get("cnpj"))
@@ -408,15 +437,17 @@ def create_supplier(payload: dict) -> Supplier:
 			email=email,
 			exclude_user_id=user.id,
 		)
-	pix_key_type = _normalize_pix_key_type(is_pf, normalize_string(payload.get("pix_key_type")))
-	pix_key_value = _resolve_pix_key_value(
-		pix_key_type,
-		cpf=cpf,
-		cnpj=cnpj,
-		phone=phone,
-		email=email,
-		pix_key_value=payload.get("pix_key_value"),
-	)
+	pix_key_type = pix_key_value = None
+	if bank_account is None:
+		pix_key_type = _normalize_pix_key_type(is_pf, normalize_string(payload.get("pix_key_type")))
+		pix_key_value = _resolve_pix_key_value(
+			pix_key_type,
+			cpf=cpf,
+			cnpj=cnpj,
+			phone=phone,
+			email=email,
+			pix_key_value=payload.get("pix_key_value"),
+		)
 
 	name = normalize_string(payload.get("name"))
 	if not name:
@@ -454,6 +485,7 @@ def create_supplier(payload: dict) -> Supplier:
 		phone=phone,
 		pix_key_type=pix_key_type,
 		pix_key_value=pix_key_value,
+		bank_account=bank_account,
 	)
 
 	db.session.add(supplier)
@@ -463,6 +495,11 @@ def create_supplier(payload: dict) -> Supplier:
 
 def update_supplier(supplier_id: int, payload: dict) -> Supplier:
 	supplier = get_supplier(supplier_id)
+	db.session.refresh(supplier, with_for_update=True)
+	bank_account = (
+		_normalize_bank_account(payload["bank_account"])
+		if "bank_account" in payload else supplier.bank_account
+	)
 
 	is_pf = bool(payload.get("is_pf", supplier.is_pf))
 	cpf = normalize_digits(payload.get("cpf", supplier.cpf))
@@ -538,20 +575,25 @@ def update_supplier(supplier_id: int, payload: dict) -> Supplier:
 		if email:
 			supplier.user.email = email.lower()
 
-	current_email = supplier.user.email
-	pix_key_type = _normalize_pix_key_type(
-		is_pf,
-		normalize_string(payload.get("pix_key_type", supplier.pix_key_type)),
-	)
-	supplier.pix_key_type = pix_key_type
-	supplier.pix_key_value = _resolve_pix_key_value(
-		pix_key_type,
-		cpf=supplier.cpf,
-		cnpj=supplier.cnpj,
-		phone=supplier.phone,
-		email=current_email,
-		pix_key_value=payload.get("pix_key_value", supplier.pix_key_value),
-	)
+	supplier.bank_account = bank_account
+	if bank_account is not None:
+		supplier.pix_key_type = None
+		supplier.pix_key_value = None
+	else:
+		current_email = supplier.user.email
+		pix_key_type = _normalize_pix_key_type(
+			is_pf,
+			normalize_string(payload.get("pix_key_type", supplier.pix_key_type)),
+		)
+		supplier.pix_key_type = pix_key_type
+		supplier.pix_key_value = _resolve_pix_key_value(
+			pix_key_type,
+			cpf=supplier.cpf,
+			cnpj=supplier.cnpj,
+			phone=supplier.phone,
+			email=current_email,
+			pix_key_value=payload.get("pix_key_value", supplier.pix_key_value),
+		)
 
 	if "is_active" in payload:
 		supplier.user.is_active = bool(payload.get("is_active"))

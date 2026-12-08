@@ -1,3 +1,4 @@
+import BankAccountDetails, { bankAccountFields, bankAccountTypes } from "@/components/internal/BankAccountDetails";
 import { createRef, useMemo, useState } from "react";
 import { AlertTriangle, Check, Pencil, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -101,6 +102,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 			email: "",
 			phone: "",
 			pixKeyValue: "",
+			bankAccount: null,
 			vehiclePlatesExtra: [],
 			extraPlateInput: "",
 			password: "",
@@ -127,7 +129,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 		next.estado = parsedAddress.estado;
 		next.pais = parsedAddress.pais;
 		next.cep = parsedAddress.cep;
-		const allowedPixTypes = next.personType === "PF" ? ["cpf", "phone", "email", "random"] : ["cnpj", "phone", "email", "random"];
+		const allowedPixTypes = next.personType === "PF" ? ["cpf", "phone", "email", "random", "bank"] : ["cnpj", "phone", "email", "random", "bank"];
 		if (!allowedPixTypes.includes((next.pixKeyType || "").toLowerCase())) {
 			next.pixKeyType = next.personType === "PF" ? "cpf" : "cnpj";
 		}
@@ -146,13 +148,14 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 	const [isEditingPixKey, setIsEditingPixKey] = useState(false);
 	const [pixKeyDraft, setPixKeyDraft] = useState("");
 	const [invalidField, setInvalidField] = useState("");
-	const [showPixConfirmation, setShowPixConfirmation] = useState(false);
+	const [showPaymentConfirmation, setShowPaymentConfirmation] = useState(false);
 	const fieldRefs = useMemo(() => Object.fromEntries([
 		"name", "companyName", "cpf", "cnpj", "vehiclePlate", "email", "phone",
 		"pixKeyType", "pixKeyValue", "password", "cep", "rua", "numero", "bairro",
 		"cidade", "estado", "pais",
 	].map((field) => [field, createRef()])), []);
 	const pixValue = formatPixValue(form.pixKeyType, form);
+	const useBankAccount = form.pixKeyType === "bank";
 	const extraPlates = Array.isArray(form.vehiclePlatesExtra) ? form.vehiclePlatesExtra : [];
 	const canAddExtra = extraPlates.length < 3;
 
@@ -220,7 +223,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 		setForm((prev) => ({
 			...prev,
 			personType: nextType,
-			pixKeyType: nextType === "PF" ? "cpf" : "cnpj",
+			pixKeyType: prev.pixKeyType === "bank" ? "bank" : nextType === "PF" ? "cpf" : "cnpj",
 			pixKeyValue: "",
 			name: nextType === "PF" ? prev.name : "",
 			cpf: nextType === "PF" ? prev.cpf : "",
@@ -320,13 +323,17 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 			return showFieldError("password", "A senha precisa ter no mínimo 6 caracteres.");
 		}
 
-		const allowedPixTypes = form.personType === "PF" ? ["cpf", "phone", "email", "random"] : ["cnpj", "phone", "email", "random"];
+		const allowedPixTypes = form.personType === "PF" ? ["cpf", "phone", "email", "random", "bank"] : ["cnpj", "phone", "email", "random", "bank"];
 		if (!allowedPixTypes.includes(form.pixKeyType)) {
-			return showFieldError("pixKeyType", "Selecione uma opção válida para chave Pix.");
+			return showFieldError("pixKeyType", "Selecione uma forma de pagamento válida.");
 		}
 
 		if (["email", "random"].includes(form.pixKeyType) && !form.pixKeyValue.trim()) {
 			return showFieldError("pixKeyValue", "Informe a chave Pix para o tipo selecionado.");
+		}
+
+		if (useBankAccount && bankAccountFields.some(({ key }) => !form.bankAccount?.[key]?.trim())) {
+			return showFieldError("pixKeyType", "Preencha todos os dados da conta bancária.");
 		}
 
 		const requiredAddressFields = ["cep", "rua", "numero", "bairro", "cidade", "estado", "pais"];
@@ -348,7 +355,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 					needs_fob: Boolean(form.needsFob),
 					vehicle_plates_extra: JSON.stringify(normalizedExtraPlates),
 				});
-				setShowPixConfirmation(true);
+				setShowPaymentConfirmation(true);
 			} catch (err) {
 				showFieldError(fieldForConflict(err?.message), err?.message || "Já existe um usuário com estes dados.");
 			} finally {
@@ -364,7 +371,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 		normalizedMainPlate = form.needsFob ? "FOB" : normalizePlate(form.vehiclePlate),
 		normalizedExtraPlates = form.needsFob ? [] : (form.vehiclePlatesExtra || []).map((plate) => normalizePlate(plate)).filter(Boolean),
 	) => {
-		setShowPixConfirmation(false);
+		setShowPaymentConfirmation(false);
 
 		setSaving(true);
 		try {
@@ -605,8 +612,9 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 							</div>
 
 							<div>
-								<label className={fieldLabelClass}>Tipo da chave Pix *</label>
+								<label htmlFor="supplier-payment-method" className={fieldLabelClass}>Forma de pagamento *</label>
 								<select
+									id="supplier-payment-method"
 									ref={fieldRefs.pixKeyType}
 									required
 									value={form.pixKeyType}
@@ -615,49 +623,79 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 								>
 									{form.personType === "PF" ? (
 										<>
-											<option value="cpf">CPF</option>
-											<option value="phone">Telefone</option>
-											<option value="email">Email</option>
-											<option value="random">Aleatória</option>
+											<option value="cpf">Pix · CPF</option>
+											<option value="phone">Pix · Telefone</option>
+											<option value="email">Pix · Email</option>
+											<option value="random">Pix · Aleatória</option>
 										</>
 									) : (
 										<>
-											<option value="cnpj">CNPJ</option>
-											<option value="phone">Telefone</option>
-											<option value="email">Email</option>
-											<option value="random">Aleatória</option>
+											<option value="cnpj">Pix · CNPJ</option>
+											<option value="phone">Pix · Telefone</option>
+											<option value="email">Pix · Email</option>
+											<option value="random">Pix · Aleatória</option>
 										</>
 									)}
+									<option value="bank">Conta bancária</option>
 								</select>
 							</div>
 
-							<div>
-								<label className={fieldLabelClass}>Chave Pix</label>
-								<div className="relative">
-									<input
-										ref={fieldRefs.pixKeyValue}
-										type="text"
-										autoFocus={isEditingPixKey}
-										readOnly={!isEditingPixKey}
-										placeholder={["cpf", "cnpj"].includes(form.pixKeyType) ? "Chave Pix" : "Digite a chave Pix"}
-										value={isEditingPixKey ? pixKeyDraft : pixValue || ""}
-										onChange={(e) => setPixKeyDraft(e.target.value)}
-										className={`${fieldInputClass} ${invalidClass("pixKeyValue")} ${isEditingPixKey ? "pr-20" : ["phone", "email", "random"].includes(form.pixKeyType) ? "pr-12" : ""}`}
-									/>
-									{["phone", "email", "random"].includes(form.pixKeyType) && (
-										<div className="absolute inset-y-0 right-2 flex items-center gap-1">
-											{isEditingPixKey ? (
-												<>
-													<SupplierPixIconButton variant="cancel" label="Cancelar edição" onClick={() => { setIsEditingPixKey(false); setPixKeyDraft(""); }}><X className="h-4 w-4" /></SupplierPixIconButton>
-													<SupplierPixIconButton variant="confirm" label="Confirmar chave Pix" onClick={() => { set("pixKeyValue", pixKeyDraft); setIsEditingPixKey(false); }}><Check className="h-4 w-4" /></SupplierPixIconButton>
-												</>
-											) : (
-												<SupplierPixIconButton label="Editar chave Pix" onClick={() => { setPixKeyDraft(pixValue || ""); setIsEditingPixKey(true); }}><Pencil className="h-4 w-4" /></SupplierPixIconButton>
-											)}
-										</div>
-									)}
+							{useBankAccount ? (
+								<fieldset className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
+									<legend className={fieldLabelClass}>Dados da conta bancária</legend>
+									{bankAccountFields.map(({ key, label, maxLength }) => {
+										const props = {
+											required: true,
+											value: form.bankAccount?.[key] ?? "",
+											onChange: (event) => set("bankAccount", { ...form.bankAccount, [key]: event.target.value }),
+											className: fieldInputClass,
+										};
+										return (
+											<label key={key}>
+												<span className={fieldLabelClass}>{label} *</span>
+												{key === "account_type" ? (
+													<select {...props}>
+														<option value="">Selecione</option>
+														{Object.entries(bankAccountTypes).map(([value, name]) => (
+															<option key={value} value={value}>{name}</option>
+														))}
+													</select>
+												) : (
+													<input type="text" maxLength={maxLength} {...props} />
+												)}
+											</label>
+										);
+									})}
+								</fieldset>
+							) : (
+								<div>
+									<label className={fieldLabelClass}>Chave Pix</label>
+									<div className="relative">
+										<input
+											ref={fieldRefs.pixKeyValue}
+											type="text"
+											autoFocus={isEditingPixKey}
+											readOnly={!isEditingPixKey}
+											placeholder={["cpf", "cnpj"].includes(form.pixKeyType) ? "Chave Pix" : "Digite a chave Pix"}
+											value={isEditingPixKey ? pixKeyDraft : pixValue || ""}
+											onChange={(e) => setPixKeyDraft(e.target.value)}
+											className={`${fieldInputClass} ${invalidClass("pixKeyValue")} ${isEditingPixKey ? "pr-20" : ["phone", "email", "random"].includes(form.pixKeyType) ? "pr-12" : ""}`}
+										/>
+										{["phone", "email", "random"].includes(form.pixKeyType) && (
+											<div className="absolute inset-y-0 right-2 flex items-center gap-1">
+												{isEditingPixKey ? (
+													<>
+														<SupplierPixIconButton variant="cancel" label="Cancelar edição" onClick={() => { setIsEditingPixKey(false); setPixKeyDraft(""); }}><X className="h-4 w-4" /></SupplierPixIconButton>
+														<SupplierPixIconButton variant="confirm" label="Confirmar chave Pix" onClick={() => { set("pixKeyValue", pixKeyDraft); setIsEditingPixKey(false); }}><Check className="h-4 w-4" /></SupplierPixIconButton>
+													</>
+												) : (
+													<SupplierPixIconButton label="Editar chave Pix" onClick={() => { setPixKeyDraft(pixValue || ""); setIsEditingPixKey(true); }}><Pencil className="h-4 w-4" /></SupplierPixIconButton>
+												)}
+											</div>
+										)}
+									</div>
 								</div>
-							</div>
+							)}
 
 							{!Supplier && (
 								<div>
@@ -717,7 +755,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 			</AnimatePresence>
 
 			<AnimatePresence>
-				{showPixConfirmation && (
+				{showPaymentConfirmation && (
 					<motion.div
 						initial={{ opacity: 0 }}
 						animate={{ opacity: 1 }}
@@ -730,7 +768,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 							exit={{ opacity: 0, y: 10, scale: 0.97 }}
 							role="dialog"
 							aria-modal="true"
-							aria-labelledby="internal-pix-confirmation-title"
+							aria-labelledby="internal-payment-confirmation-title"
 							className="w-full max-w-md rounded-2xl border border-[#d6ab4a]/40 bg-[#fffdf8] p-6 shadow-2xl"
 						>
 							<div className="mb-4 flex items-start gap-3">
@@ -738,29 +776,33 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 									<AlertTriangle className="h-5 w-5" />
 								</span>
 								<div>
-									<h3 id="internal-pix-confirmation-title" className="text-lg font-bold text-[#1e1608]">Confirme os dados Pix</h3>
-									<p className="mt-1 text-sm text-[#7b6024]">Confira com atenção. O pagamento será enviado para esta chave.</p>
+									<h3 id="internal-payment-confirmation-title" className="text-lg font-bold text-[#1e1608]">{useBankAccount ? "Confirme a conta bancária" : "Confirme os dados Pix"}</h3>
+									<p className="mt-1 text-sm text-[#7b6024]">Confira os dados que serão usados para pagar o fornecedor.</p>
 								</div>
 							</div>
 
 							<div className="space-y-3 rounded-xl border border-[#d6ab4a]/35 bg-[#f5e7c0]/25 p-4">
-								<div>
-									<p className="text-xs font-semibold uppercase tracking-wide text-[#7b6024]">Tipo da chave</p>
-									<p className="mt-1 font-semibold text-[#1e1608]">{pixTypeLabel(form.pixKeyType)}</p>
-								</div>
-								<div>
-									<p className="text-xs font-semibold uppercase tracking-wide text-[#7b6024]">Chave Pix</p>
-									<p className="mt-1 break-all text-lg font-bold text-[#1e1608]">{pixValue}</p>
-								</div>
+								{useBankAccount ? <BankAccountDetails account={form.bankAccount} /> : (
+									<>
+										<div>
+											<p className="text-xs font-semibold uppercase tracking-wide text-[#7b6024]">Tipo da chave</p>
+											<p className="mt-1 font-semibold text-[#1e1608]">{pixTypeLabel(form.pixKeyType)}</p>
+										</div>
+										<div>
+											<p className="text-xs font-semibold uppercase tracking-wide text-[#7b6024]">Chave Pix</p>
+											<p className="mt-1 break-all text-lg font-bold text-[#1e1608]">{pixValue}</p>
+										</div>
+									</>
+								)}
 							</div>
 
-							<p className="mt-4 text-center text-sm font-semibold text-[#4a3918]">O tipo e a chave Pix estão corretos?</p>
+							<p className="mt-4 text-center text-sm font-semibold text-[#4a3918]">Os dados de pagamento estão corretos?</p>
 							<div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row">
 								<Button
 									type="button"
 									variant="cancel"
 									onClick={() => {
-										setShowPixConfirmation(false);
+										setShowPaymentConfirmation(false);
 										window.setTimeout(() => {
 											fieldRefs.pixKeyType.current?.scrollIntoView({ behavior: "smooth", block: "center" });
 											fieldRefs.pixKeyType.current?.focus();
@@ -768,7 +810,7 @@ export default function SupplierModal({ Supplier, onClose, onSave }) {
 									}}
 									className="flex-1 rounded-full"
 								>
-									<Pencil className="mr-2 h-4 w-4" /> Editar dados Pix
+									<Pencil className="mr-2 h-4 w-4" /> Editar dados de pagamento
 								</Button>
 								<Button
 									type="button"

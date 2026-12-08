@@ -43,7 +43,7 @@ function mapEmployeeFromApi(item) {
 
 function mapSupplierFromApi(item) {
   const defaultPixType = item.is_pf ? "cpf" : "cnpj";
-  const pixKeyType = (item.pix_key_type || defaultPixType || "").toLowerCase();
+  const pixKeyType = item.bank_account ? "bank" : (item.pix_key_type || defaultPixType).toLowerCase();
   const vehiclePlatesExtra = parseVehiclePlatesExtra(item.vehicle_plates_extra);
   const vehiclePlate = normalizePlate(item.vehicle_plate);
   const needsFob = Boolean(item.needs_fob) || vehiclePlate === "FOB";
@@ -72,6 +72,7 @@ function mapSupplierFromApi(item) {
     phone: item.phone || "",
     pixKeyType,
     pixKeyValue: item.pix_key_value || "",
+    bankAccount: item.bank_account ?? null,
     advanceCreditBalance: Number(item.advance_credit_balance || 0),
   };
 }
@@ -117,8 +118,9 @@ function mapSupplierToApi(payload) {
     cep: payload.cep,
     email: payload.email,
     phone: payload.phone,
-    pix_key_type: pixKeyType,
-    pix_key_value: payload.pixKeyValue || null,
+    bank_account: normalizedPixType === "bank" ? payload.bankAccount : null,
+    pix_key_type: normalizedPixType === "bank" ? null : pixKeyType,
+    pix_key_value: normalizedPixType === "bank" ? null : payload.pixKeyValue || null,
     ...(payload.password ? { password: payload.password } : {}),
   };
 }

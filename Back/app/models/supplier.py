@@ -19,6 +19,11 @@ class Supplier(db.Model):
 			"(is_pf = false AND cnpj IS NOT NULL AND cpf IS NULL)",
 			name="ck_suppliers_pf_pj_document",
 		),
+		CheckConstraint(
+			"(bank_account IS NULL AND pix_key_type IS NOT NULL AND pix_key_value IS NOT NULL) OR "
+			"(bank_account IS NOT NULL AND pix_key_type IS NULL AND pix_key_value IS NULL)",
+			name="ck_suppliers_payment_method",
+		),
 		Index(
 			"ix_suppliers_cpf_unique_not_null",
 			"cpf",
@@ -59,8 +64,9 @@ class Supplier(db.Model):
 	pais: Mapped[str | None] = mapped_column(String(120), nullable=True)
 	cep: Mapped[str | None] = mapped_column(String(9), nullable=True)
 	phone: Mapped[str | None] = mapped_column(String(25), nullable=True)
-	pix_key_type: Mapped[str] = mapped_column(String(10), nullable=False)
-	pix_key_value: Mapped[str] = mapped_column(String(150), nullable=False)
+	pix_key_type: Mapped[str | None] = mapped_column(String(10), nullable=True)
+	pix_key_value: Mapped[str | None] = mapped_column(String(150), nullable=True)
+	bank_account: Mapped[dict[str, str] | None] = mapped_column(db.JSON(none_as_null=True), nullable=True)
 	created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
 	user = relationship("User", back_populates="supplier")
@@ -104,6 +110,7 @@ class Supplier(db.Model):
 			"phone": self.phone,
 			"pix_key_type": self.pix_key_type,
 			"pix_key_value": self.pix_key_value,
+			"bank_account": self.bank_account,
 			"created_at": self.created_at.isoformat(),
 			"email": self.user.email if self.user else None,
 		}

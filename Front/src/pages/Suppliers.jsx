@@ -1,3 +1,4 @@
+import BankAccountDetails from "@/components/internal/BankAccountDetails";
 import { useEffect, useMemo, useState } from "react";
 import {
 	Plus,
@@ -370,11 +371,10 @@ export default function Suppliers() {
 	const handleSave = async (SupplierData) => {
 		if (SupplierData?.id) {
 			const updated = await updateSupplier(SupplierData.id, SupplierData);
-			const updatedWithPix = { ...updated, pixKeyType: SupplierData.pixKeyType || updated.pixKeyType };
 			setSuppliers((prev) =>
 				prev
 					.map((supplier) =>
-						supplier.id === updated.id ? updatedWithPix : supplier
+						supplier.id === updated.id ? updated : supplier
 					)
 					.sort((a, b) => {
 						const aKey = (a.personType === "PF" ? a.name : a.companyName) || "";
@@ -384,9 +384,8 @@ export default function Suppliers() {
 			);
 		} else {
 			const newSupplier = await createSupplier(SupplierData);
-			const newSupplierWithPix = { ...newSupplier, pixKeyType: SupplierData.pixKeyType || newSupplier.pixKeyType };
 			setSuppliers((prev) =>
-				[...prev, newSupplierWithPix].sort((a, b) => {
+				[...prev, newSupplier].sort((a, b) => {
 					const aKey = (a.personType === "PF" ? a.name : a.companyName) || "";
 					const bKey = (b.personType === "PF" ? b.name : b.companyName) || "";
 					return aKey.localeCompare(bKey);
@@ -535,6 +534,7 @@ export default function Suppliers() {
 											<Button
 												variant="ghost"
 												size="icon"
+												aria-label={`Editar fornecedor ${displayName}`}
 												onClick={() => {
 													setEditingSupplier(supplier);
 													setShowModal(true);
@@ -622,8 +622,10 @@ export default function Suppliers() {
 															<KeyRound className="h-4 w-4" />
 														</div>
 														<div className="min-w-0">
-															<p className="text-xs font-semibold uppercase tracking-wide text-[#7b6024]">Chave Pix</p>
+															<p className="text-xs font-semibold uppercase tracking-wide text-[#7b6024]">{supplier.bankAccount ? "Conta bancária" : "Chave Pix"}</p>
+															{supplier.bankAccount ? <BankAccountDetails account={supplier.bankAccount} /> : (
 															<p className="mt-1 break-all text-base font-semibold text-[#4a3918]">{formatSupplierPix(supplier) || "-"}</p>
+														)}
 														</div>
 													</div>
 												</div>

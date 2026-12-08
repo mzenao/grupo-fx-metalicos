@@ -1,3 +1,4 @@
+import { bankAccountFields, bankAccountTypes } from "@/components/internal/BankAccountDetails";
 import { InfoField, focusClass, panelClass } from "./shared";
 
 const pixLabels = { cpf: "CPF", cnpj: "CNPJ", phone: "Telefone", email: "E-mail", random: "Aleatória" };
@@ -10,7 +11,11 @@ export default function SupplierProfile({ supplier }) {
     ["Telefone", supplier.phone], ["E-mail", supplier.email], ["Rua", supplier.rua], ["Número", supplier.numero],
     ["Bairro", supplier.bairro], ["Cidade", supplier.cidade], ["Estado", supplier.estado], ["CEP", supplier.cep], ["País", supplier.pais],
     ["Endereço de referência", supplier.reference_address || supplier.endereco_unificado],
-    ["Tipo de chave Pix", pixLabels[supplier.pix_key_type] || supplier.pix_key_type], ["Chave Pix", supplier.pix_key_value],
+    ...(supplier.bank_account
+      ? [["Forma de pagamento", "Conta bancária"], ...bankAccountFields.map(({ key, label }) => [
+        label, key === "account_type" ? bankAccountTypes[supplier.bank_account[key]] : supplier.bank_account[key],
+      ])]
+      : [["Tipo de chave Pix", pixLabels[supplier.pix_key_type] || supplier.pix_key_type], ["Chave Pix", supplier.pix_key_value]]),
     ["Transporte / Placa", supplier.needs_fob ? "Preciso de FOB" : supplier.vehicle_plate],
     ["Placas adicionais", (supplier.vehicle_plates_extra || []).join(", ")],
   ];
